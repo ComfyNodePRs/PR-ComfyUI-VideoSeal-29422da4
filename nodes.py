@@ -15,9 +15,10 @@ ComfyUI tensor conventions:
 """
 
 import os
-import copy
 import pickle
+import threading
 from pathlib import Path
+from typing import Any, Optional
 
 import torch
 import folder_paths
@@ -137,6 +138,28 @@ convnext_chunky:
 """,
 }
 
+# ---------------------------------------------------------------------------
+# Small numerical epsilon for safe division
+# ---------------------------------------------------------------------------
+_EPS: float = 1e-8
+
+# ---------------------------------------------------------------------------
+# Thread lock for model cache (defensive; ComfyUI is single-threaded today)
+# ---------------------------------------------------------------------------
+_MODEL_LOCK = threading.Lock()
+
+# ---------------------------------------------------------------------------
+# Shared helpers
+# ---------------------------------------------------------------------------
+def _hex_to_bits(hex_str: str) -> list[int]:
+    """Expand each hex digit to 4 bits (MSB first). Whitespace/prefixed '0x' already stripped."""
+    bits: list[int] = []
+    for ch in hex_str:
+        v = int(ch, 16)
+        for shift in (3, 2, 1, 0):
+            bits.append((v >> shift) & 1)
+    return bits
+
 
 def _patch_videoseal_package():
     """Write missing configs into the videoseal site-package.
@@ -158,7 +181,10 @@ def _patch_videoseal_package():
     try:
         cfg_dir.mkdir(exist_ok=True)
         for name, content in _BUNDLED_CONFIGS.items():
-            cfg_dir.joinpath(name).write_text(content, encoding="utf-8")
+            target = cfg_dir.joinpath(name)
+            if target.exists():
+                continue
+            target.write_text(content, encoding="utf-8")
     except (PermissionError, OSError) as exc:
         print(f"[VideoSeal] WARNING: cannot write configs to {cfg_dir}: {exc}")
         print("[VideoSeal] The node may not load. Install videoseal from source to fix.")
@@ -199,20 +225,22 @@ def _ensure_checkpoint(model_name: str) -> str:
             except OSError:
                 os.remove(dst)  # fallback if rename fails
 
-    # Download with progress
+    # Download with progress (stdlib only — no requests dependency needed)
     print(f"[VideoSeal] Downloading {model_name} from {url} ...")
-    import requests
+    import urllib.request
     try:
-        resp = requests.get(url, stream=True, timeout=300)
-        resp.raise_for_status()
-    except requests.exceptions.RequestException as exc:
+        resp = urllib.request.urlopen(url, timeout=300)
+    except (urllib.error.URLError, OSError) as exc:
         raise RuntimeError(f"[VideoSeal] Download failed for {model_name}: {exc}") from exc
 
     total = int(resp.headers.get("content-length", 0))
     downloaded = 0
     try:
         with open(dst, "wb") as f:
-            for chunk in resp.iter_content(chunk_size=2 ** 20):
+            while True:
+                chunk = resp.read(2 ** 20)
+                if not chunk:
+                    break
                 f.write(chunk)
                 downloaded += len(chunk)
                 if total:
@@ -228,14 +256,15 @@ def _load_model(model_name: str, device: str = "auto") -> torch.nn.Module:
     if device == "auto":
         device = "cuda" if torch.cuda.is_available() else "cpu"
 
-    key = (model_name, device)
-    cached = _MODEL_CACHE.get(key)
-    if cached is not None:
-        # Ensure the cached model is on the right device
-        if next(cached.parameters()).device.type != device:
-            cached = cached.to(device)
-            _MODEL_CACHE[key] = cached
-        return cached
+    with _MODEL_LOCK:
+        key = (model_name, device)
+        cached = _MODEL_CACHE.get(key)
+        if cached is not None:
+            # Ensure the cached model is on the right device
+            if next(cached.parameters()).device.type != device:
+                cached = cached.to(device)
+                _MODEL_CACHE[key] = cached
+            return cached
 
     # Patch missing package files FIRST
     _patch_videoseal_package()
@@ -252,7 +281,8 @@ def _load_model(model_name: str, device: str = "auto") -> torch.nn.Module:
     model.eval()
     model.to(device)
 
-    _MODEL_CACHE[key] = model
+    with _MODEL_LOCK:
+        _MODEL_CACHE[key] = model
     return model
 
 
@@ -370,16 +400,11 @@ class VideoSealEmbed:
 
         if is_hex:
             hex_str = cleaned.replace("0x", "").replace("0X", "")
-            bits = []
-            for ch in hex_str:
-                v = int(ch, 16)
-                for shift in (3, 2, 1, 0):
-                    bits.append((v >> shift) & 1)
+            bits = _hex_to_bits(hex_str)
         else:
             # --- try binary (only 0/1 chars) ---
-            bin_chars = [c for c in cleaned if c in "01"]
-            if bin_chars and len(bin_chars) == len(cleaned):
-                bits = [int(c) for c in bin_chars]
+            if cleaned and all(c in "01" for c in cleaned):
+                bits = [int(c) for c in cleaned]
             else:
                 # --- fallback: UTF-8 encoding ---
                 try:
@@ -415,7 +440,7 @@ class VideoSealEmbed:
         scaling_w: float = 0.2,
         lowres_attenuation: str = "true",
         batch_size: int = 64,
-        audio=None,
+        audio: Optional[Any] = None,
     ):
         is_vid = is_video == "true"
         lowres = lowres_attenuation == "true"
@@ -438,11 +463,9 @@ class VideoSealEmbed:
         if bits:
             msg_tensor = torch.tensor(bits, dtype=torch.float32).unsqueeze(0).to(model.device)
 
-        # --- Thread-safe scaling_w: deepcopy the blender, replace, restore ---
-        old_blender = model.blender
-        new_blender = copy.deepcopy(model.blender)
-        new_blender.scaling_w = scaling_w
-        model.blender = new_blender
+        # --- Save/restore scaling_w (avoids expensive deepcopy of the blender Module) ---
+        old_scaling_w = model.blender.scaling_w
+        model.blender.scaling_w = scaling_w
 
         out_chunks = []
         msg_str = ""
@@ -476,7 +499,7 @@ class VideoSealEmbed:
                 del batch, out, chunk_w, chunk_out
 
         finally:
-            model.blender = old_blender
+            model.blender.scaling_w = old_scaling_w
 
         # Fallback: if user provided a message but model didn't return msgs, show raw text
         if not msg_str and user_msg_str:
@@ -546,7 +569,7 @@ class VideoSealDetect:
 
         1. Strip trailing zeros.
         2. If remaining length is a multiple of 8, decode as UTF-8.
-        3. On success → ``原文 | 二进制``; on failure → ``（无法恢复文本） | 二进制``.
+        3. On success → ``text | binary``; on failure → ``(text unrecoverable) | binary``.
         """
         binary = "".join(str(b) for b in bits)
 
@@ -569,7 +592,7 @@ class VideoSealDetect:
             except (UnicodeDecodeError, UnicodeError):
                 pass
 
-        return f"（无法恢复文本） | {binary}"
+        return f"(text unrecoverable) | {binary}"
 
     def detect(
         self,
@@ -585,7 +608,7 @@ class VideoSealDetect:
 
         B, H, W, C = images.shape
         if B == 0:
-            return ("", 0.0, torch.zeros(1, 32, 256, 3))
+            return ("", 0.0, torch.zeros(0, 32, 256, 3))
 
         imgs_cpu = images.permute(0, 3, 1, 2).contiguous().float()  # [B, C, H, W]
         is_vid = is_video == "true"
@@ -638,7 +661,7 @@ class VideoSealDetect:
             dbit = preds_all[:, 0:1]
             dmin = dbit.amin(dim=(1, 2, 3), keepdim=True)
             dmax = dbit.amax(dim=(1, 2, 3), keepdim=True)
-            dnorm = (dbit - dmin) / (dmax - dmin + 1e-8)
+            dnorm = (dbit - dmin) / (dmax - dmin + _EPS)
             dnorm_rgb = dnorm.expand(-1, 3, -1, -1)
             dmap_up = torch.nn.functional.interpolate(
                 dnorm_rgb, size=(H, W), mode="bilinear", align_corners=False
@@ -648,7 +671,7 @@ class VideoSealDetect:
             det_logit = preds_all[:, 0]
             dmin = det_logit.amin()
             dmax = det_logit.amax()
-            dnorm = (det_logit - dmin) / (dmax - dmin + 1e-8)
+            dnorm = (det_logit - dmin) / (dmax - dmin + _EPS)
             bar_1d = dnorm.view(Bf, 1, 1).expand(-1, 1, bar_w)
             bar_3d = bar_1d.unsqueeze(-1).expand(-1, -1, -1, 3)
             dmap_up = torch.nn.functional.interpolate(
@@ -693,11 +716,7 @@ class VideoSealMessage:
     def generate(self, nbits: int, seed: int, hex_string: str = ""):
         if hex_string.strip():
             hex_str = hex_string.strip().replace(" ", "").replace("0x", "")
-            bits = []
-            for ch in hex_str:
-                v = int(ch, 16)
-                for shift in range(3, -1, -1):
-                    bits.append((v >> shift) & 1)
+            bits = _hex_to_bits(hex_str)
             bits = bits[:nbits]
             while len(bits) < nbits:
                 bits.append(0)

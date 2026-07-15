@@ -1,5 +1,12 @@
 # ComfyUI-VideoSeal
 
+<p align="center">
+  <a href="README.md"><b>🇨🇳 中文</b></a> •
+  <a href="README_EN.md">🇬🇧 English</a>
+</p>
+
+---
+
 为 ComfyUI 添加视频/图像水印嵌入与检测能力，基于 Meta AI 的 **VideoSeal** 系列模型。
 
 ## 工作原理

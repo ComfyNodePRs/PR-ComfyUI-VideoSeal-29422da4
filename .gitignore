@@ -6,3 +6,7 @@ ckpts/
 *.egg-info/
 dist/
 build/
+
+## Agents
+.omo/
+AGENTS.md
