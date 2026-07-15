@@ -1,0 +1,21 @@
+# Development-only files — excluded from registry archive
+# (files not tracked by git are already excluded; this layers on top)
+
+# Agent / internal context (not committed to git, but keep clean)
+.omo/
+AGENTS.md
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# Temp / notes
+temp/
+notes/
+*.tmp

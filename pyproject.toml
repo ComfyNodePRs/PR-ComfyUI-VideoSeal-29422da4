@@ -4,7 +4,7 @@ build-backend = "setuptools.backends._legacy:_Backend"
 
 [project]
 name = "ComfyUI-VideoSeal"
-version = "1.0.0"
+version = "1.0.1"
 description = "ComfyUI custom nodes for VideoSeal video/image watermarking (embed & detect)"
 authors = [{ name = "sisyphus" }]
 license = { text = "MIT" }
@@ -12,3 +12,19 @@ requires-python = ">=3.10"
 dependencies = [
     "videoseal",
 ]
+classifiers = [
+    "Operating System :: OS Independent",
+    "Environment :: GPU :: NVIDIA CUDA",
+    "Environment :: GPU :: AMD ROCm",
+]
+
+[project.urls]
+Repository = "https://github.com/jc2shile/ComfyUI-VideoSeal"
+Documentation = "https://github.com/jc2shile/ComfyUI-VideoSeal/blob/main/README_EN.md"
+"Bug Tracker" = "https://github.com/jc2shile/ComfyUI-VideoSeal/issues"
+
+[tool.comfy]
+PublisherId = ""  # TODO: fill in your Publisher ID from https://registry.comfy.org
+DisplayName = "VideoSeal Watermarking"
+Icon = "https://raw.githubusercontent.com/jc2shile/ComfyUI-VideoSeal/main/icon.png"
+requires-comfyui = ">=0.0.1"
