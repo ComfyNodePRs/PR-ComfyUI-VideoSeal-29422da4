@@ -15,7 +15,6 @@ dependencies = [
 classifiers = [
     "Operating System :: OS Independent",
     "Environment :: GPU :: NVIDIA CUDA",
-    "Environment :: GPU :: AMD ROCm",
 ]
 
 [project.urls]
