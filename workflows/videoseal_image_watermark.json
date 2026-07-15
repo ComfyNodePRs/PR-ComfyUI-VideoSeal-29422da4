@@ -1,0 +1,129 @@
+{
+  "last_node_id": 7,
+  "last_link_id": 6,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "LoadImage",
+      "pos": [-750, -40],
+      "size": { "0": 315, "1": 314 },
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "outputs": [
+        { "name": "IMAGE", "type": "IMAGE", "links": [1], "shape": 3, "slot_index": 0 },
+        { "name": "MASK", "type": "MASK", "links": null, "shape": 3, "slot_index": 1 }
+      ],
+      "properties": { "Node name for S&R": "LoadImage" },
+      "widgets_values": [""]
+    },
+    {
+      "id": 2,
+      "type": "VideoSealModelLoader",
+      "pos": [-380, -40],
+      "size": { "0": 315, "1": 80 },
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "outputs": [
+        { "name": "model", "type": "VIDEOSEAL_MODEL", "links": [2, 4], "shape": 3, "slot_index": 0 },
+        { "name": "nbits", "type": "INT", "links": null, "shape": 3, "slot_index": 1 }
+      ],
+      "properties": { "Node name for S&R": "VideoSealModelLoader" },
+      "widgets_values": ["videoseal", "auto"]
+    },
+    {
+      "id": 3,
+      "type": "VideoSealEmbed",
+      "pos": [0, -40],
+      "size": { "0": 350, "1": 150 },
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        { "name": "model", "type": "VIDEOSEAL_MODEL", "link": 2, "slot_index": 0 },
+        { "name": "images", "type": "IMAGE", "link": 1, "slot_index": 1 }
+      ],
+      "outputs": [
+        { "name": "watermarked", "type": "IMAGE", "links": [3, 5], "shape": 3, "slot_index": 0 },
+        { "name": "message", "type": "STRING", "links": null, "shape": 3, "slot_index": 1 },
+        { "name": "audio", "type": "AUDIO", "links": null, "shape": 3, "slot_index": 2 }
+      ],
+      "properties": { "Node name for S&R": "VideoSealEmbed" },
+      "widgets_values": ["false", "", 0.2, "true", 32]
+    },
+    {
+      "id": 4,
+      "type": "VideoSealDetect",
+      "pos": [420, -40],
+      "size": { "0": 350, "1": 120 },
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        { "name": "model", "type": "VIDEOSEAL_MODEL", "link": 4, "slot_index": 0 },
+        { "name": "images", "type": "IMAGE", "link": 3, "slot_index": 1 }
+      ],
+      "outputs": [
+        { "name": "message", "type": "STRING", "links": null, "shape": 3, "slot_index": 0 },
+        { "name": "confidence", "type": "FLOAT", "links": null, "shape": 3, "slot_index": 1 },
+        { "name": "detection_map", "type": "IMAGE", "links": [6], "shape": 3, "slot_index": 2 }
+      ],
+      "properties": { "Node name for S&R": "VideoSealDetect" },
+      "widgets_values": ["false", "avg", 32]
+    },
+    {
+      "id": 5,
+      "type": "SaveImage",
+      "pos": [0, 250],
+      "size": { "0": 280, "1": 106 },
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        { "name": "images", "type": "IMAGE", "link": 5, "slot_index": 0 }
+      ],
+      "properties": { "Node name for S&R": "SaveImage" },
+      "widgets_values": ["VideoSeal_watermarked"]
+    },
+    {
+      "id": 6,
+      "type": "PreviewImage",
+      "pos": [420, 250],
+      "size": { "0": 280, "1": 106 },
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        { "name": "images", "type": "IMAGE", "link": 6, "slot_index": 0 }
+      ],
+      "properties": { "Node name for S&R": "PreviewImage" },
+      "widgets_values": []
+    },
+    {
+      "id": 7,
+      "type": "Note",
+      "pos": [-750, 320],
+      "size": { "0": 520, "1": 80 },
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "properties": { "Node name for S&R": "Note" },
+      "widgets_values": ["Load Image → Embed Watermark → Save & Detect\n\n1. Load any image\n2. Model auto-downloads on first run\n3. Watermarked image saved to ComfyUI/output/\n4. Detection result shown as preview"]
+    }
+  ],
+  "links": [
+    [1, 1, 0, 3, 1, "IMAGE"],
+    [2, 2, 0, 3, 0, "VIDEOSEAL_MODEL"],
+    [3, 3, 0, 4, 1, "IMAGE"],
+    [4, 2, 0, 4, 0, "VIDEOSEAL_MODEL"],
+    [5, 3, 0, 5, 0, "IMAGE"],
+    [6, 4, 2, 6, 0, "IMAGE"]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": { "scale": 1.5, "offset": [0, 0] }
+  },
+  "version": 0.4
+}
