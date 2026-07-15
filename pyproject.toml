@@ -24,7 +24,7 @@ Documentation = "https://github.com/jc2shile/ComfyUI-VideoSeal/blob/main/README_
 "Bug Tracker" = "https://github.com/jc2shile/ComfyUI-VideoSeal/issues"
 
 [tool.comfy]
-PublisherId = ""  # TODO: fill in your Publisher ID from https://registry.comfy.org
+PublisherId = "jc2shile"
 DisplayName = "VideoSeal Watermarking"
 Icon = "https://raw.githubusercontent.com/jc2shile/ComfyUI-VideoSeal/main/icon.png"
 requires-comfyui = ">=0.0.1"
